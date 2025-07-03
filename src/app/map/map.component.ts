@@ -21,6 +21,7 @@ import Fill from 'ol/style/Fill';
 import Stroke from 'ol/style/Stroke';
 import Style from 'ol/style/Style';
 import proj4 from 'proj4';
+import { MeasureSnackbarComponent } from './measure-snackbar.component';
 
 proj4.defs(
   'EPSG:3116',
@@ -102,7 +103,6 @@ export class MapComponent implements AfterViewInit {
   }): TileLayer {
     const layer = new TileLayer({
       source: new TileWMS({
-        url: 'http://localhost:8080/geoserver/geo-app/wms',
         params: {
           VERSION: '1.3.0',
           CRS: 'EPSG:3116',
@@ -119,14 +119,12 @@ export class MapComponent implements AfterViewInit {
   toggleLayer(i: number): void {
     const cfg = this.layersConfig[i];
     if (cfg.visible) {
-      // Removemos la capa
       this.map
         .getLayers()
         .getArray()
         .filter((l) => l.get('title') === cfg.title)
         .forEach((l) => this.map.removeLayer(l));
     } else {
-      // Volvemos a crearla según el tipo
       let layer;
       if (cfg.type === 'WMS') {
         layer = this.createWmsLayer(cfg);
@@ -172,11 +170,16 @@ export class MapComponent implements AfterViewInit {
           number,
           number
         ];
-        this.snackBar.open(
-          `Coordenada: ${lonLat[0].toFixed(6)}, ${lonLat[1].toFixed(6)}`,
-          '✖',
-          { duration: 5_000 }
-        );
+        const msg = `<b>Coordenada:</b> ${lonLat[0].toFixed(
+          6
+        )}, ${lonLat[1].toFixed(6)}`;
+        this.snackBar.openFromComponent(MeasureSnackbarComponent, {
+          data: { message: msg },
+          panelClass: ['polygon-snackbar'],
+          duration: 10000,
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
+        });
       } else if (type === 'LineString') {
         const coords = (geom as any).getCoordinates() as [number, number][];
         const ll = coords.map(
@@ -186,16 +189,34 @@ export class MapComponent implements AfterViewInit {
         const length = getLength(geom, {
           projection: this.map.getView().getProjection(),
         });
-        this.snackBar.open(`Longitud: ${length.toFixed(2)} m`, '✖', {
-          duration: 5_000,
-          panelClass: ['my-snackbar'],
+        const msg =
+          `<b>Punto 1:</b> ${p1[0].toFixed(6)}, ${p1[1].toFixed(6)}<br>` +
+          `<b>Punto 2:</b> ${p2[0].toFixed(6)}, ${p2[1].toFixed(6)}<br>` +
+          `<b>Longitud:</b> ${length.toFixed(2)} m`;
+
+        this.snackBar.openFromComponent(MeasureSnackbarComponent, {
+          data: { message: msg },
+          panelClass: ['line-snackbar'],
+          duration: 10000,
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
         });
       } else if (type === 'Polygon') {
         const area = getArea(geom, {
           projection: this.map.getView().getProjection(),
         });
-        this.snackBar.open(`Área: ${area.toFixed(2)} m²`, '✖', {
-          duration: 5_000,
+        const diameter = 2 * Math.sqrt(area / Math.PI);
+
+        const msg =
+          `<b>Área:</b> ${area.toFixed(2)} m²<br>` +
+          `<b>Diámetro equiv.:</b> ${diameter.toFixed(2)} m`;
+
+        this.snackBar.openFromComponent(MeasureSnackbarComponent, {
+          data: { message: msg },
+          panelClass: ['polygon-snackbar'],
+          duration: 10000,
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
         });
       }
     });
@@ -215,15 +236,12 @@ export class MapComponent implements AfterViewInit {
     const file = input.files[0];
     const arrayBuffer = await file.arrayBuffer();
 
-    // Convierte a Uint8Array antes de abrir
     const uint8 = new Uint8Array(arrayBuffer);
     const gpkg = await GeoPackageAPI.open(uint8);
-    // Lista todas las tablas de features
     const tables = gpkg.getFeatureTables();
 
     tables.forEach((tableName: string) => {
       const title = `${file.name.replace('.gpkg', '')} / ${tableName}`;
-      // Añadimos la configuración
       const cfg: any = {
         title,
         type: 'GPKG',
@@ -232,7 +250,6 @@ export class MapComponent implements AfterViewInit {
         gpkg,
       };
       this.layersConfig.push(cfg);
-      // Creamos y añadimos la capa al mapa
       const layer = this.createGpkgLayer(cfg);
       this.map.addLayer(layer);
     });
@@ -240,13 +257,11 @@ export class MapComponent implements AfterViewInit {
 
   private createGpkgLayer(cfg: any): VectorLayer {
     const { gpkg, tableName, title } = cfg;
-    // Extrae todas las features como GeoJSON
     const geojson = gpkg.iterateGeoJSONFeatures(tableName!);
     const featuresGeoJSON = [];
     for (let feat of geojson) {
       featuresGeoJSON.push(feat);
     }
-    // Los parsea a OL features
     const format = new GeoJSON();
     const features = format.readFeatures(
       {
