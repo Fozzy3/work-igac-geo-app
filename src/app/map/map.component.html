@@ -1,0 +1,19 @@
+<!-- map.component.html -->
+<div class="layer-list">
+  <h3>Capas disponibles</h3>
+  <ul>
+    <li *ngFor="let cfg of layersConfig; let i = index">
+      <span class="layer-title">{{ cfg.title }}</span>
+      <label class="switch">
+        <input
+          type="checkbox"
+          [checked]="cfg.visible"
+          (change)="toggleLayer(i)"
+        />
+        <span class="slider"></span>
+      </label>
+    </li>
+  </ul>
+</div>
+
+<div id="map" class="map-container"></div>
