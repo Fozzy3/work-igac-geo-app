@@ -1,4 +1,4 @@
-<!-- map.component.html -->
+
 <div class="layer-list">
   <h3>Capas disponibles</h3>
   <ul>
@@ -14,6 +14,12 @@
       </label>
     </li>
   </ul>
+</div>
+<div class="measure-tools">
+<button (click)="activateMeasure('Point')">Medir Punto</button>
+<button (click)="activateMeasure('LineString')">Medir Línea</button>
+<button (click)="activateMeasure('Polygon')">Medir Área</button>
+  <button (click)="clearMeasurements()">Borrar Medidas</button>
 </div>
 
 <div id="map" class="map-container"></div>
