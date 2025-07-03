@@ -20,6 +20,10 @@
 <button (click)="activateMeasure('LineString')">Medir Línea</button>
 <button (click)="activateMeasure('Polygon')">Medir Área</button>
   <button (click)="clearMeasurements()">Borrar Medidas</button>
+    <label class="gpkg-upload">
+    <input type="file" accept=".gpkg" (change)="onUploadGeoPackage($event)" />
+    Cargar .gpkg
+  </label>
 </div>
 
 <div id="map" class="map-container"></div>

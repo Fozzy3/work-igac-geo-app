@@ -2,6 +2,7 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { AfterViewInit, Component, Inject, PLATFORM_ID } from '@angular/core';
 import Draw from 'ol/interaction/Draw';
 
+import { GeoPackageAPI, setSqljsWasmLocateFile } from '@ngageoint/geopackage';
 import Map from 'ol/Map';
 import View from 'ol/View';
 import TileLayer from 'ol/layer/Tile';
@@ -9,11 +10,13 @@ import VectorLayer from 'ol/layer/Vector';
 import { register } from 'ol/proj/proj4';
 import { getArea, getLength } from 'ol/sphere';
 
+import GeoJSON from 'ol/format/GeoJSON';
 import { Geometry } from 'ol/geom';
 import { fromLonLat, transform } from 'ol/proj';
 import OSM from 'ol/source/OSM';
 import TileWMS from 'ol/source/TileWMS';
 import VectorSource from 'ol/source/Vector';
+import Fill from 'ol/style/Fill';
 import Stroke from 'ol/style/Stroke';
 import Style from 'ol/style/Style';
 import proj4 from 'proj4';
@@ -23,6 +26,8 @@ proj4.defs(
   '+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs'
 );
 register(proj4);
+
+
 
 @Component({
   selector: 'app-map',
@@ -40,12 +45,14 @@ export class MapComponent implements AfterViewInit {
       workspace: 'geo-app',
       layer: 'parques',
       visible: true,
+      type: 'WMS',
     },
     {
       title: 'Otra capa',
       workspace: 'geo-app',
       layer: 'otra_capa',
       visible: false,
+      type: 'WMS',
     },
   ];
 
@@ -57,7 +64,11 @@ export class MapComponent implements AfterViewInit {
     }),
   });
 
-  constructor(@Inject(PLATFORM_ID) private platformId: any) {}
+  constructor(@Inject(PLATFORM_ID) private platformId: any) {    
+
+    setSqljsWasmLocateFile(fileName => `assets/${fileName}`);
+
+}
 
   ngAfterViewInit(): void {
     if (isPlatformBrowser(this.platformId)) {
@@ -104,20 +115,26 @@ export class MapComponent implements AfterViewInit {
     return layer;
   }
 
-  /** Enciende/apaga la capa i-ésima del array */
-  toggleLayer(i: number): void {
-    const cfg = this.layersConfig[i];
-    if (cfg.visible) {
-      this.map
-        .getLayers()
-        .getArray()
-        .filter((l) => l.get('title') === cfg.title)
-        .forEach((l) => this.map.removeLayer(l));
+toggleLayer(i: number): void {
+  const cfg = this.layersConfig[i];
+  if (cfg.visible) {
+    // Removemos la capa
+    this.map.getLayers().getArray()
+      .filter(l => l.get('title') === cfg.title)
+      .forEach(l => this.map.removeLayer(l));
+  } else {
+    // Volvemos a crearla según el tipo
+    let layer;
+    if (cfg.type === 'WMS') {
+      layer = this.createWmsLayer(cfg);
     } else {
-      this.map.addLayer(this.createWmsLayer(cfg));
+      layer = this.createGpkgLayer(cfg);
     }
-    cfg.visible = !cfg.visible;
+    this.map.addLayer(layer);
   }
+  cfg.visible = !cfg.visible;
+}
+
 
   private draw!: Draw;
 
@@ -183,4 +200,66 @@ export class MapComponent implements AfterViewInit {
     }
     this.measureSource.clear();
   }
+
+  async onUploadGeoPackage(evt: Event) {
+  const input = evt.target as HTMLInputElement;
+  if (!input.files?.length) return;
+
+
+  const file = input.files[0];
+  const arrayBuffer = await file.arrayBuffer();
+
+  // Convierte a Uint8Array antes de abrir
+  const uint8 = new Uint8Array(arrayBuffer);
+  const gpkg = await GeoPackageAPI.open(uint8);
+  // Lista todas las tablas de features
+  const tables = gpkg.getFeatureTables();
+
+  tables.forEach((tableName: string) => {
+    const title = `${file.name.replace('.gpkg','')} / ${tableName}`;
+    // Añadimos la configuración
+    const cfg: any = {
+      title,
+      type: 'GPKG',
+      visible: true,
+      tableName,
+      gpkg,
+    };
+    this.layersConfig.push(cfg);
+    // Creamos y añadimos la capa al mapa
+    const layer = this.createGpkgLayer(cfg);
+    this.map.addLayer(layer);
+  });
+}
+
+private createGpkgLayer(cfg: any): VectorLayer {
+  const { gpkg, tableName, title } = cfg;
+  // Extrae todas las features como GeoJSON
+  const geojson = gpkg.iterateGeoJSONFeatures(tableName!);
+  const featuresGeoJSON = [];
+  for (let feat of geojson) {
+    featuresGeoJSON.push(feat);
+  }
+  // Los parsea a OL features
+  const format = new GeoJSON();
+  const features = format.readFeatures({
+    type: 'FeatureCollection',
+    features: featuresGeoJSON,
+  }, {
+    featureProjection: this.map.getView().getProjection(),
+  });
+
+  const source = new VectorSource({ features });
+  const layer = new VectorLayer({
+    source,
+    style: new Style({
+      stroke: new Stroke({ color: '#3399CC', width: 2 }),
+      fill: new Fill({ color: 'rgba(51,153,204,0.1)' }),
+    }),
+  });
+  layer.set('title', title);
+  return layer;
+}
+
+
 }
