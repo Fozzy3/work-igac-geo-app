@@ -1,5 +1,6 @@
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { AfterViewInit, Component, Inject, PLATFORM_ID } from '@angular/core';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import Draw from 'ol/interaction/Draw';
 
 import { GeoPackageAPI, setSqljsWasmLocateFile } from '@ngageoint/geopackage';
@@ -26,8 +27,6 @@ proj4.defs(
   '+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs'
 );
 register(proj4);
-
-
 
 @Component({
   selector: 'app-map',
@@ -64,11 +63,12 @@ export class MapComponent implements AfterViewInit {
     }),
   });
 
-  constructor(@Inject(PLATFORM_ID) private platformId: any) {    
-
-    setSqljsWasmLocateFile(fileName => `assets/${fileName}`);
-
-}
+  constructor(
+    @Inject(PLATFORM_ID) private platformId: any,
+    private snackBar: MatSnackBar
+  ) {
+    setSqljsWasmLocateFile((fileName) => `assets/${fileName}`);
+  }
 
   ngAfterViewInit(): void {
     if (isPlatformBrowser(this.platformId)) {
@@ -102,6 +102,7 @@ export class MapComponent implements AfterViewInit {
   }): TileLayer {
     const layer = new TileLayer({
       source: new TileWMS({
+        url: 'http://localhost:8080/geoserver/geo-app/wms',
         params: {
           VERSION: '1.3.0',
           CRS: 'EPSG:3116',
@@ -115,26 +116,27 @@ export class MapComponent implements AfterViewInit {
     return layer;
   }
 
-toggleLayer(i: number): void {
-  const cfg = this.layersConfig[i];
-  if (cfg.visible) {
-    // Removemos la capa
-    this.map.getLayers().getArray()
-      .filter(l => l.get('title') === cfg.title)
-      .forEach(l => this.map.removeLayer(l));
-  } else {
-    // Volvemos a crearla según el tipo
-    let layer;
-    if (cfg.type === 'WMS') {
-      layer = this.createWmsLayer(cfg);
+  toggleLayer(i: number): void {
+    const cfg = this.layersConfig[i];
+    if (cfg.visible) {
+      // Removemos la capa
+      this.map
+        .getLayers()
+        .getArray()
+        .filter((l) => l.get('title') === cfg.title)
+        .forEach((l) => this.map.removeLayer(l));
     } else {
-      layer = this.createGpkgLayer(cfg);
+      // Volvemos a crearla según el tipo
+      let layer;
+      if (cfg.type === 'WMS') {
+        layer = this.createWmsLayer(cfg);
+      } else {
+        layer = this.createGpkgLayer(cfg);
+      }
+      this.map.addLayer(layer);
     }
-    this.map.addLayer(layer);
+    cfg.visible = !cfg.visible;
   }
-  cfg.visible = !cfg.visible;
-}
-
 
   private draw!: Draw;
 
@@ -170,7 +172,11 @@ toggleLayer(i: number): void {
           number,
           number
         ];
-        alert(`Coordenada: ${lonLat[0].toFixed(6)}, ${lonLat[1].toFixed(6)}`);
+        this.snackBar.open(
+          `Coordenada: ${lonLat[0].toFixed(6)}, ${lonLat[1].toFixed(6)}`,
+          '✖',
+          { duration: 5_000 }
+        );
       } else if (type === 'LineString') {
         const coords = (geom as any).getCoordinates() as [number, number][];
         const ll = coords.map(
@@ -180,16 +186,17 @@ toggleLayer(i: number): void {
         const length = getLength(geom, {
           projection: this.map.getView().getProjection(),
         });
-        alert(
-          `Punto 1: (${p1[0].toFixed(6)}, ${p1[1].toFixed(6)})\n` +
-            `Punto 2: (${p2[0].toFixed(6)}, ${p2[1].toFixed(6)})\n` +
-            `Longitud: ${length.toFixed(2)} m`
-        );
+        this.snackBar.open(`Longitud: ${length.toFixed(2)} m`, '✖', {
+          duration: 5_000,
+          panelClass: ['my-snackbar'],
+        });
       } else if (type === 'Polygon') {
         const area = getArea(geom, {
           projection: this.map.getView().getProjection(),
         });
-        alert(`Área: ${area.toFixed(2)} m²`);
+        this.snackBar.open(`Área: ${area.toFixed(2)} m²`, '✖', {
+          duration: 5_000,
+        });
       }
     });
   }
@@ -202,64 +209,64 @@ toggleLayer(i: number): void {
   }
 
   async onUploadGeoPackage(evt: Event) {
-  const input = evt.target as HTMLInputElement;
-  if (!input.files?.length) return;
+    const input = evt.target as HTMLInputElement;
+    if (!input.files?.length) return;
 
+    const file = input.files[0];
+    const arrayBuffer = await file.arrayBuffer();
 
-  const file = input.files[0];
-  const arrayBuffer = await file.arrayBuffer();
+    // Convierte a Uint8Array antes de abrir
+    const uint8 = new Uint8Array(arrayBuffer);
+    const gpkg = await GeoPackageAPI.open(uint8);
+    // Lista todas las tablas de features
+    const tables = gpkg.getFeatureTables();
 
-  // Convierte a Uint8Array antes de abrir
-  const uint8 = new Uint8Array(arrayBuffer);
-  const gpkg = await GeoPackageAPI.open(uint8);
-  // Lista todas las tablas de features
-  const tables = gpkg.getFeatureTables();
-
-  tables.forEach((tableName: string) => {
-    const title = `${file.name.replace('.gpkg','')} / ${tableName}`;
-    // Añadimos la configuración
-    const cfg: any = {
-      title,
-      type: 'GPKG',
-      visible: true,
-      tableName,
-      gpkg,
-    };
-    this.layersConfig.push(cfg);
-    // Creamos y añadimos la capa al mapa
-    const layer = this.createGpkgLayer(cfg);
-    this.map.addLayer(layer);
-  });
-}
-
-private createGpkgLayer(cfg: any): VectorLayer {
-  const { gpkg, tableName, title } = cfg;
-  // Extrae todas las features como GeoJSON
-  const geojson = gpkg.iterateGeoJSONFeatures(tableName!);
-  const featuresGeoJSON = [];
-  for (let feat of geojson) {
-    featuresGeoJSON.push(feat);
+    tables.forEach((tableName: string) => {
+      const title = `${file.name.replace('.gpkg', '')} / ${tableName}`;
+      // Añadimos la configuración
+      const cfg: any = {
+        title,
+        type: 'GPKG',
+        visible: true,
+        tableName,
+        gpkg,
+      };
+      this.layersConfig.push(cfg);
+      // Creamos y añadimos la capa al mapa
+      const layer = this.createGpkgLayer(cfg);
+      this.map.addLayer(layer);
+    });
   }
-  // Los parsea a OL features
-  const format = new GeoJSON();
-  const features = format.readFeatures({
-    type: 'FeatureCollection',
-    features: featuresGeoJSON,
-  }, {
-    featureProjection: this.map.getView().getProjection(),
-  });
 
-  const source = new VectorSource({ features });
-  const layer = new VectorLayer({
-    source,
-    style: new Style({
-      stroke: new Stroke({ color: '#3399CC', width: 2 }),
-      fill: new Fill({ color: 'rgba(51,153,204,0.1)' }),
-    }),
-  });
-  layer.set('title', title);
-  return layer;
-}
+  private createGpkgLayer(cfg: any): VectorLayer {
+    const { gpkg, tableName, title } = cfg;
+    // Extrae todas las features como GeoJSON
+    const geojson = gpkg.iterateGeoJSONFeatures(tableName!);
+    const featuresGeoJSON = [];
+    for (let feat of geojson) {
+      featuresGeoJSON.push(feat);
+    }
+    // Los parsea a OL features
+    const format = new GeoJSON();
+    const features = format.readFeatures(
+      {
+        type: 'FeatureCollection',
+        features: featuresGeoJSON,
+      },
+      {
+        featureProjection: this.map.getView().getProjection(),
+      }
+    );
 
-
+    const source = new VectorSource({ features });
+    const layer = new VectorLayer({
+      source,
+      style: new Style({
+        stroke: new Stroke({ color: '#3399CC', width: 2 }),
+        fill: new Fill({ color: 'rgba(51,153,204,0.1)' }),
+      }),
+    });
+    layer.set('title', title);
+    return layer;
+  }
 }
