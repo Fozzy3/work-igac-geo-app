@@ -103,6 +103,7 @@ export class MapComponent implements AfterViewInit {
   }): TileLayer {
     const layer = new TileLayer({
       source: new TileWMS({
+        url: 'http://localhost:8080/geoserver/geo-app/wms',
         params: {
           VERSION: '1.3.0',
           CRS: 'EPSG:3116',
