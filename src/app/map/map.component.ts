@@ -11,6 +11,7 @@ import VectorLayer from 'ol/layer/Vector';
 import { register } from 'ol/proj/proj4';
 import { getArea, getLength } from 'ol/sphere';
 
+import Overlay from 'ol/Overlay';
 import GeoJSON from 'ol/format/GeoJSON';
 import { Geometry } from 'ol/geom';
 import { fromLonLat, transform } from 'ol/proj';
@@ -48,10 +49,10 @@ export class MapComponent implements AfterViewInit {
       type: 'WMS',
     },
     {
-      title: 'Otra capa',
+      title: 'Predios Rurales Estrato',
       workspace: 'geo-app',
-      layer: 'otra_capa',
-      visible: false,
+      layer: 'predioRurales',
+      visible: true,
       type: 'WMS',
     },
   ];
@@ -94,6 +95,7 @@ export class MapComponent implements AfterViewInit {
         this.map.addLayer(this.createWmsLayer(cfg));
       }
     });
+    this.initPopupOverlay();
   }
 
   private createWmsLayer(cfg: {
@@ -103,7 +105,9 @@ export class MapComponent implements AfterViewInit {
   }): TileLayer {
     const layer = new TileLayer({
       source: new TileWMS({
-        url: 'http://localhost:8080/geoserver/geo-app/wms',
+        url: '/geoserver/geo-app/wms',
+        crossOrigin: 'anonymous',
+
         params: {
           VERSION: '1.3.0',
           CRS: 'EPSG:3116',
@@ -284,5 +288,112 @@ export class MapComponent implements AfterViewInit {
     });
     layer.set('title', title);
     return layer;
+  }
+
+  private popupOverlay!: Overlay;
+
+  private initPopupOverlay(): void {
+    this.popupOverlay = new Overlay({
+      element: document.getElementById('popup')!,
+      autoPan: { animation: { duration: 250 } },
+    });
+    this.map.addOverlay(this.popupOverlay);
+
+    const closer = document.getElementById('popup-closer')!;
+    closer.onclick = (evt) => {
+      evt.preventDefault();
+      this.popupOverlay.setPosition(undefined);
+    };
+
+    this.map.on('singleclick', async (evt) => {
+      this.popupOverlay.setPosition(undefined);
+
+      const vectorFeature = this.map.forEachFeatureAtPixel(evt.pixel, (f) => f);
+      if (vectorFeature) {
+        this.showPropertiesInPopup(
+          vectorFeature.getProperties(),
+          evt.coordinate
+        );
+        return;
+      }
+
+      const view = this.map.getView();
+      const viewResolution = view.getResolution()!;
+      let infoHtml = '';
+
+      this.map
+        .getLayers()
+        .getArray()
+        .forEach((layer: any) => {
+          const src = layer.getSource?.();
+          if (layer instanceof TileLayer && src instanceof TileWMS) {
+            const url = src.getFeatureInfoUrl(
+              evt.coordinate,
+              viewResolution,
+              view.getProjection(),
+              {
+                INFO_FORMAT: 'application/json',
+                FEATURE_COUNT: 10,
+              }
+            );
+            if (url) {
+              infoHtml += `<h3>${layer.get('title')}</h3>`;
+              infoHtml += `<div id="load-${layer.get(
+                'title'
+              )}">Cargando…</div>`;
+
+              fetch(url)
+                .then((r) => r.json())
+                .then((json) => {
+                  const feats = json.features || [];
+                  if (!feats.length) {
+                    document.getElementById(
+                      `load-${layer.get('title')}`
+                    )!.innerHTML = '<i>No hay atributos</i>';
+                  } else {
+                    const html = feats
+                      .map((feat: any) =>
+                        Object.entries(feat.properties)
+                          .map(
+                            ([k, v]) =>
+                              `<b>${k}:</b> ${
+                                Array.isArray(v) ? v.join(', ') : v
+                              }`
+                          )
+                          .join('<br>')
+                      )
+                      .join('<hr>');
+                    document.getElementById(
+                      `load-${layer.get('title')}`
+                    )!.innerHTML = html;
+                  }
+                })
+                .catch(() => {
+                  document.getElementById(
+                    `load-${layer.get('title')}`
+                  )!.innerHTML = '<i>Error al cargar</i>';
+                });
+            }
+          }
+        });
+
+      if (infoHtml) {
+        const content = document.getElementById('popup-content')!;
+        content.innerHTML = infoHtml;
+        this.popupOverlay.setPosition(evt.coordinate);
+      }
+    });
+  }
+
+  private showPropertiesInPopup(
+    props: any,
+    coord: import('ol/coordinate').Coordinate
+  ) {
+    delete props.geometry;
+    const html = Object.entries(props)
+      .map(([k, v]) => `<b>${k}:</b> ${Array.isArray(v) ? v.join(', ') : v}`)
+      .join('<br>');
+    document.getElementById('popup-content')!.innerHTML = html;
+    this.popupOverlay.setPosition(coord);
   }
 }
