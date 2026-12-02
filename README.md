@@ -1,59 +1,53 @@
-# GeoApp
+<p align="center"><img src="docs/assets/banner.svg" width="100%" alt="Geo App: GeoServer web map with measuring and GeoPackage"></p>
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 19.1.8.
+A small Angular web map that shows WMS layers from a local GeoServer (parks and rural parcels), lets you measure points, lines and areas, and loads GeoPackage files in the browser. Carlos Mora built it in July 2025 during his contract work at IGAC (Instituto Geográfico Agustín Codazzi), Colombia's geographic and cadastral institute. The interface is in Spanish.
 
-## Development server
+> **Status:** finished in 2025. Kept as an archive; not maintained.
 
-To start a local development server, run:
+## What it does
 
-```bash
-ng serve
+- OpenStreetMap base map with two GeoServer WMS layers, "Parques" and "Predios Rurales Estrato", that can be switched on and off.
+- Click a feature to see its attributes in a popup (WMS GetFeatureInfo for GeoServer layers, properties for loaded vector features).
+- Measuring tools: a point's coordinates, the length of a two-point line, and the area of a polygon with its equivalent diameter.
+- Loads a `.gpkg` file in the browser with sql.js and adds each feature table as a vector layer.
+- Works in EPSG:3116, registered with proj4, and reports coordinates in WGS84.
+
+```mermaid
+flowchart LR
+  B[Angular + OpenLayers] -->|/geoserver proxy| G[GeoServer :8080 WMS]
+  U[.gpkg file] -->|sql.js in the browser| B
+  B --> O[OpenStreetMap tiles]
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+## Stack
 
-## Code scaffolding
+Angular 19 (standalone, SSR) · Angular Material · OpenLayers 10 · proj4 · @ngageoint/geopackage · GeoServer
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Run it
 
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+Untested since 2025. From `package.json`:
 
 ```bash
-ng generate --help
+npm install
+npm start       # ng serve; /geoserver is proxied to http://localhost:8080 (proxy.conf.json)
+npm run build
+npm run serve:ssr:geo-app
 ```
 
-## Building
+It expects a GeoServer on port 8080 with a `geo-app` workspace that publishes the `parques` and `predioRurales` layers; those data are not in the repository.
 
-To build the project run:
+## Structure
 
-```bash
-ng build
+```
+src/app/map/
+  map.component.ts            map, layers, measuring, GeoPackage loading, popups
+  map.component.html          layer list and tool buttons
+  measure-snackbar.component.ts  measurement results
+src/assets/sql-wasm.wasm      sql.js engine for GeoPackage
+src/server.ts                 Angular SSR server
+proxy.conf.json               dev proxy to GeoServer
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+## Credits
 
-## Running unit tests
-
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+Carlos Mora.
